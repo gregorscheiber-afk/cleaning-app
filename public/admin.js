@@ -1237,12 +1237,18 @@ async function loadChecklist() {
     list.innerHTML = `<div style="color:var(--ink-muted);font-size:.82rem;padding:.4rem 0">Noch keine Checklisten-Punkte angelegt.</div>`;
     return;
   }
-  list.innerHTML = items.map(i => `
+  list.innerHTML = items.map(i => {
+    const langs = ['🇦🇹'].concat(
+      i.label_hr ? ['🇭🇷'] : [], i.label_tr ? ['🇹🇷'] : [], i.label_en ? ['🇬🇧'] : []
+    ).join(' ');
+    return `
     <div style="display:flex;align-items:center;gap:.6rem;border:1px solid var(--line);border-radius:8px;padding:.55rem .7rem;margin-bottom:.45rem">
       <span style="font-size:.7rem;font-weight:700;color:var(--accent);white-space:nowrap">${i.house_name ? '🏠 ' + esc(i.house_name) : 'Alle Häuser'}</span>
       <span style="flex:1;font-size:.9rem;color:var(--ink)">✅ ${esc(i.label)}</span>
+      <span style="font-size:.72rem;white-space:nowrap">${langs}</span>
       <button data-checklist-del="${i.id}" style="background:none;border:none;color:var(--putzen);font-size:1rem;cursor:pointer" title="Löschen">✕</button>
-    </div>`).join('');
+    </div>`;
+  }).join('');
   list.querySelectorAll('[data-checklist-del]').forEach(btn => {
     btn.addEventListener('click', async () => {
       await fetch(`/api/checklist/${btn.dataset.checklistDel}`, { method: 'DELETE' });
@@ -1256,15 +1262,22 @@ async function addChecklistItem() {
   const input = document.getElementById('checklist-label');
   if (!btn || !input) return;
   const label = input.value.trim();
-  if (!label) { showToast('Bitte einen Text eingeben'); return; }
+  if (!label) { showToast('Bitte einen deutschen Text eingeben'); return; }
   btn.disabled = true;
   try {
     const house_id = document.getElementById('checklist-house').value;
     await fetch('/api/checklist', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ house_id: house_id || null, label }),
+      body: JSON.stringify({
+        house_id: house_id || null,
+        label,
+        label_hr: document.getElementById('checklist-label-hr').value,
+        label_tr: document.getElementById('checklist-label-tr').value,
+        label_en: document.getElementById('checklist-label-en').value,
+      }),
     });
-    input.value = '';
+    ['checklist-label', 'checklist-label-hr', 'checklist-label-tr', 'checklist-label-en']
+      .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     showToast('Punkt hinzugefügt ✓');
     loadChecklist();
   } catch { showToast(t('toastError')); }
@@ -1273,7 +1286,9 @@ async function addChecklistItem() {
 
 function initChecklist() {
   document.getElementById('btn-checklist-add')?.addEventListener('click', addChecklistItem);
-  document.getElementById('checklist-label')?.addEventListener('keydown', e => { if (e.key === 'Enter') addChecklistItem(); });
+  ['checklist-label', 'checklist-label-hr', 'checklist-label-tr', 'checklist-label-en'].forEach(id => {
+    document.getElementById(id)?.addEventListener('keydown', e => { if (e.key === 'Enter') addChecklistItem(); });
+  });
 }
 
 // Der Admin ist nur auf Deutsch – kein Sprach-Startscreen, keine Umschaltung.

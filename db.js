@@ -158,6 +158,10 @@ async function initDb() {
   await pool.query(`ALTER TABLE reinigung_infos ADD COLUMN IF NOT EXISTS plan TEXT`);
   // Art der Info: 'normal' oder 'update' (App-Neuerung – sieht anders aus)
   await pool.query(`ALTER TABLE reinigung_infos ADD COLUMN IF NOT EXISTS kind TEXT DEFAULT 'normal'`);
+  // Checklisten-Punkte: label = Deutsch/Standard, label_* = weitere Sprachen
+  await pool.query(`ALTER TABLE checklist_items ADD COLUMN IF NOT EXISTS label_hr TEXT`);
+  await pool.query(`ALTER TABLE checklist_items ADD COLUMN IF NOT EXISTS label_tr TEXT`);
+  await pool.query(`ALTER TABLE checklist_items ADD COLUMN IF NOT EXISTS label_en TEXT`);
 
   console.log('Datenbank bereit.');
 }

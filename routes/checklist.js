@@ -21,11 +21,13 @@ router.get('/checklist', requireAdmin, async (req, res, next) => {
 
 router.post('/checklist', requireAdmin, async (req, res, next) => {
   try {
-    const { house_id, label } = req.body || {};
+    const { house_id, label, label_hr, label_tr, label_en } = req.body || {};
     if (!label || !label.trim()) return res.status(400).json({ error: 'Text ist erforderlich' });
+    const clean = v => (v && String(v).trim()) ? String(v).trim() : null;
     const { rows } = await pool.query(
-      `INSERT INTO checklist_items (house_id, label) VALUES ($1,$2) RETURNING *`,
-      [house_id || null, label.trim()]
+      `INSERT INTO checklist_items (house_id, label, label_hr, label_tr, label_en)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [house_id || null, label.trim(), clean(label_hr), clean(label_tr), clean(label_en)]
     );
     res.status(201).json(rows[0]);
   } catch(e) { next(e); }

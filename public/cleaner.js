@@ -431,10 +431,12 @@ function openConfirmSheet(aptId, aptName, apt) {
 
   // 4. Feste Haus-Checkliste (vom Admin verwaltet): z. B. Fenster geschlossen,
   //    Heizung eingestellt, Licht aus. Gilt für alle Apartments des Hauses.
+  //    Text in der eingestellten Handy-Sprache, sonst Deutsch (label).
+  const chkLang = (typeof getLang === 'function' && getLang()) || 'de';
   (apt.checklist || []).forEach(c => {
     items.push({
       id: `chk_${c.id}`,
-      label: c.label,
+      label: c['label_' + chkLang] || c.label,
       sub: '',
       icon: '✅',
     });

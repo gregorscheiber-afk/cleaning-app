@@ -175,18 +175,29 @@
         zusätzlich abhaken muss – z. B. „Fenster sind alle geschlossen",
         „Heizung eingestellt", „Licht im Waschraum aus". Wähle ein Haus, dann
         gelten die Punkte für alle Apartments dieses Hauses. „Alle Häuser" gilt
-        überall.
+        überall. Jede Dame sieht den Text in ihrer eingestellten Handy-Sprache –
+        lässt du eine Sprache leer, wird Deutsch angezeigt.
       </p>
-      <div style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:flex-end">
+      <label style="display:block;font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-muted);margin-bottom:.25rem">🇦🇹 Deutsch (Pflicht)</label>
+      <input id="checklist-label" type="text" maxlength="120" placeholder="z. B. Fenster sind alle geschlossen"
+        style="width:100%;box-sizing:border-box;background:var(--surface-3);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:.55rem .7rem;font-size:.9rem;margin-bottom:.6rem"/>
+      <label style="display:block;font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-muted);margin-bottom:.25rem">🇭🇷 Kroatisch (optional)</label>
+      <input id="checklist-label-hr" type="text" maxlength="120" placeholder="Hrvatski tekst …"
+        style="width:100%;box-sizing:border-box;background:var(--surface-3);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:.55rem .7rem;font-size:.9rem;margin-bottom:.6rem"/>
+      <label style="display:block;font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-muted);margin-bottom:.25rem">🇹🇷 Türkisch (optional)</label>
+      <input id="checklist-label-tr" type="text" maxlength="120" placeholder="Türkçe metin …"
+        style="width:100%;box-sizing:border-box;background:var(--surface-3);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:.55rem .7rem;font-size:.9rem;margin-bottom:.6rem"/>
+      <label style="display:block;font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-muted);margin-bottom:.25rem">🇬🇧 Englisch (optional)</label>
+      <input id="checklist-label-en" type="text" maxlength="120" placeholder="English text …"
+        style="width:100%;box-sizing:border-box;background:var(--surface-3);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:.55rem .7rem;font-size:.9rem"/>
+      <div style="display:flex;gap:.9rem;flex-wrap:wrap;align-items:flex-end;margin-top:.75rem">
         <label style="display:flex;flex-direction:column;gap:.25rem;font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-muted)">
           Gilt für
           <select id="checklist-house" style="background:var(--surface-3);border:1px solid var(--line);border-radius:7px;color:var(--ink);padding:.4rem .55rem;font-size:.85rem;min-width:170px">
             <option value="">Alle Häuser</option>
           </select>
         </label>
-        <input id="checklist-label" type="text" maxlength="120" placeholder="z. B. Fenster sind alle geschlossen"
-          style="flex:1;min-width:200px;box-sizing:border-box;background:var(--surface-3);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:.55rem .7rem;font-size:.9rem"/>
-        <button class="btn-primary" id="btn-checklist-add">Hinzufügen</button>
+        <button class="btn-primary" id="btn-checklist-add" style="margin-left:auto">Hinzufügen</button>
       </div>
       <div id="checklist-list" style="margin-top:1rem"></div>
     </div>
