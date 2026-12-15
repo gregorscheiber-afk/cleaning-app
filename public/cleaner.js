@@ -9,6 +9,13 @@ let selectedHouse = null;
 let activeFilter  = 'all';
 let allApartments = [];
 
+// "← Admin" nur anzeigen, wenn man aus der App hierher kam (z. B. aus dem
+// Admin). Bei direktem QR-Aufruf durch den Putztrupp bleibt er versteckt.
+const btnBack = document.getElementById('btn-back');
+if (btnBack && document.referrer && document.referrer.startsWith(location.origin)) {
+  btnBack.style.display = '';
+}
+
 function applyLabels() {
   document.getElementById('lbl-role').textContent  = t('roleClean');
   document.documentElement.lang = localStorage.getItem('ma_lang') || 'de';

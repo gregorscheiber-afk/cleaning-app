@@ -28,6 +28,13 @@ const btnArrivals = document.getElementById('btn-arrivals');
 if (btnArrivals) btnArrivals.href = '/arrivals.html?plan=' + encodeURIComponent(planType);
 document.title = `MYALPS · ${PLAN_LABELS[planType] || 'Belegungsplan'}`;
 
+// "← Admin" nur anzeigen, wenn man aus der App hierher kam (z. B. aus dem
+// Admin). Bei direktem QR-Aufruf durch Putztrupp/Richard bleibt er versteckt.
+const btnBack = document.getElementById('btn-back');
+if (btnBack && document.referrer && document.referrer.startsWith(location.origin)) {
+  btnBack.style.display = '';
+}
+
 // Hausfilter nur für WIWA
 if (showHouseFilter) houseFilter.style.display = 'block';
 
