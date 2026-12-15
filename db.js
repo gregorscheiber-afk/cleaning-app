@@ -127,6 +127,18 @@ async function initDb() {
       created_at   TIMESTAMPTZ DEFAULT NOW(),
       resolved_at  TIMESTAMPTZ
     );
+
+    -- Feste Checklisten-Punkte, die die Putzkraft beim "Fertig"-Melden eines
+    -- Apartments zusätzlich abhaken muss (z. B. "Fenster geschlossen").
+    --   house_id NULL = gilt für alle Häuser; sonst nur für dieses Haus.
+    -- Verwaltet der Admin selbst.
+    CREATE TABLE IF NOT EXISTS checklist_items (
+      id         SERIAL PRIMARY KEY,
+      house_id   INTEGER REFERENCES houses(id) ON DELETE CASCADE,
+      label      TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
   `);
 
   await pool.query(`ALTER TABLE apartments ADD COLUMN IF NOT EXISTS pms_code     TEXT`);

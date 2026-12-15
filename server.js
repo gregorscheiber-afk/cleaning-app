@@ -24,6 +24,7 @@ const authRouter        = require('./routes/auth');
 const infosRouter       = require('./routes/infos');
 const defectsRouter     = require('./routes/defects');
 const arrivalsRouter    = require('./routes/arrivals');
+const checklistRouter   = require('./routes/checklist');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -42,6 +43,7 @@ app.use('/api',            authRouter);
 app.use('/api',            infosRouter);
 app.use('/api',            defectsRouter);
 app.use('/api',            arrivalsRouter);
+app.use('/api',            checklistRouter);
 app.get('/health', (_req, res) => res.json({ ok: true }));
 app.get('/api/test-db', async (_req, res) => {
   try {

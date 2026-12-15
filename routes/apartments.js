@@ -44,11 +44,28 @@ async function enrichApartments(apts) {
     if (bookingsMap[b.apartment_id].length < 2) bookingsMap[b.apartment_id].push(b);
   });
 
+  // Feste Checklisten-Punkte je Haus (house_id NULL = alle Häuser). Die
+  // Putzkraft muss sie beim "Fertig"-Melden mit abhaken.
+  const houseIds = [...new Set(apts.map(a => a.house_id).filter(Boolean))];
+  let checklistRows = [];
+  if (houseIds.length) {
+    const cph = houseIds.map((_, i) => `$${i + 1}`).join(',');
+    ({ rows: checklistRows } = await pool.query(
+      `SELECT * FROM checklist_items WHERE house_id IS NULL OR house_id IN (${cph}) ORDER BY sort_order, id`,
+      houseIds
+    ));
+  } else {
+    ({ rows: checklistRows } = await pool.query(
+      `SELECT * FROM checklist_items WHERE house_id IS NULL ORDER BY sort_order, id`
+    ));
+  }
+
   return apts.map(a => ({
     ...a,
     notes:             notesMap[a.id]    || [],
     jose_notes:        joseMap[a.id]     || [],
     upcoming_bookings: bookingsMap[a.id] || [],
+    checklist:         checklistRows.filter(c => c.house_id === null || c.house_id === a.house_id),
   }));
 }
 

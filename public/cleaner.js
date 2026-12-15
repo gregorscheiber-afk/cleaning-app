@@ -422,6 +422,17 @@ function openConfirmSheet(aptId, aptName, apt) {
     });
   });
 
+  // 4. Feste Haus-Checkliste (vom Admin verwaltet): z. B. Fenster geschlossen,
+  //    Heizung eingestellt, Licht aus. Gilt für alle Apartments des Hauses.
+  (apt.checklist || []).forEach(c => {
+    items.push({
+      id: `chk_${c.id}`,
+      label: c.label,
+      sub: '',
+      icon: '✅',
+    });
+  });
+
   const checkedState = {};
   items.forEach(item => checkedState[item.id] = false);
 

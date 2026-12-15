@@ -1217,6 +1217,65 @@ function initInfos() {
   });
 }
 
+// ── Reinigungs-Checkliste (fixe Punkte je Haus) ──────────
+function fillChecklistHouseSelect() {
+  const sel = document.getElementById('checklist-house');
+  if (!sel) return;
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">Alle Häuser</option>' +
+    (allHouses || []).map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join('');
+  sel.value = cur;
+}
+
+async function loadChecklist() {
+  fillChecklistHouseSelect();
+  const list = document.getElementById('checklist-list');
+  if (!list) return;
+  let items = [];
+  try { items = await (await fetch('/api/checklist')).json(); } catch { return; }
+  if (!Array.isArray(items) || !items.length) {
+    list.innerHTML = `<div style="color:var(--ink-muted);font-size:.82rem;padding:.4rem 0">Noch keine Checklisten-Punkte angelegt.</div>`;
+    return;
+  }
+  list.innerHTML = items.map(i => `
+    <div style="display:flex;align-items:center;gap:.6rem;border:1px solid var(--line);border-radius:8px;padding:.55rem .7rem;margin-bottom:.45rem">
+      <span style="font-size:.7rem;font-weight:700;color:var(--accent);white-space:nowrap">${i.house_name ? '🏠 ' + esc(i.house_name) : 'Alle Häuser'}</span>
+      <span style="flex:1;font-size:.9rem;color:var(--ink)">✅ ${esc(i.label)}</span>
+      <button data-checklist-del="${i.id}" style="background:none;border:none;color:var(--putzen);font-size:1rem;cursor:pointer" title="Löschen">✕</button>
+    </div>`).join('');
+  list.querySelectorAll('[data-checklist-del]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      await fetch(`/api/checklist/${btn.dataset.checklistDel}`, { method: 'DELETE' });
+      showToast(t('toastDeleted')); loadChecklist();
+    });
+  });
+}
+
+async function addChecklistItem() {
+  const btn = document.getElementById('btn-checklist-add');
+  const input = document.getElementById('checklist-label');
+  if (!btn || !input) return;
+  const label = input.value.trim();
+  if (!label) { showToast('Bitte einen Text eingeben'); return; }
+  btn.disabled = true;
+  try {
+    const house_id = document.getElementById('checklist-house').value;
+    await fetch('/api/checklist', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ house_id: house_id || null, label }),
+    });
+    input.value = '';
+    showToast('Punkt hinzugefügt ✓');
+    loadChecklist();
+  } catch { showToast(t('toastError')); }
+  finally { btn.disabled = false; }
+}
+
+function initChecklist() {
+  document.getElementById('btn-checklist-add')?.addEventListener('click', addChecklistItem);
+  document.getElementById('checklist-label')?.addEventListener('keydown', e => { if (e.key === 'Enter') addChecklistItem(); });
+}
+
 // Der Admin ist nur auf Deutsch – kein Sprach-Startscreen, keine Umschaltung.
 try { localStorage.setItem('ma_lang', 'de'); } catch (e) {}
 requirePin('admin', async () => {
@@ -1227,6 +1286,8 @@ requirePin('admin', async () => {
   checkImportWarning();
   initInfos();
   loadInfos();
+  initChecklist();
+  loadChecklist();
   loadDefects();
   setInterval(loadDefects, 20000);
   setInterval(() => {
