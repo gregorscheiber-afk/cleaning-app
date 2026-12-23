@@ -37,6 +37,13 @@ function bookingUid(aptId, start, end, guestName) {
   return `excel-${aptId}-${start}_${end}_${guestSlug}`;
 }
 
+// Die PMS-Liste führt manche Buchungen doppelt: einmal mit reinem Gastnamen und
+// einmal mit angehängter hochgestellter Ziffer ("Muster Max³"). Ohne die Ziffer
+// ergeben beide Zeilen dieselbe uid und damit eine einzige Buchung.
+function cleanGuestName(name) {
+  return String(name || '').replace(/[\u00B2\u00B3\u00B9\u2070\u2074-\u2079]+\s*$/, '').trim() || null;
+}
+
 // Kernlogik: importiert ein Array von Buchungszeilen. Wird vom manuellen
 // Upload UND vom automatischen Import (Make.com) genutzt.
 //
@@ -71,7 +78,7 @@ async function importBookingRows(importRows) {
     let minStart = null; // früheste Anreise in der Datei = Beginn des PMS-Export-Fensters
     for (const row of importRows) {
       const code      = String(row.zimmer    || '').trim().toLowerCase();
-      const guestName = String(row.gast      || '').trim() || null;
+      const guestName = cleanGuestName(row.gast);
       const persons   = String(row.personen  || '').trim() || null;
       const start     = parseDate(row.anreise);
       const end       = parseDate(row.abreise);
@@ -101,6 +108,9 @@ async function importBookingRows(importRows) {
       }
 
       if (!rowsByApt.has(apt.id)) rowsByApt.set(apt.id, []);
+      const uid  = bookingUid(apt.id, start, end, guestName);
+      const twin = rowsByApt.get(apt.id).find(b => bookingUid(apt.id, b.start, b.end, b.guestName) === uid);
+      if (twin) { twin.persons = twin.persons || persons; continue; } // doppelte Zeile
       rowsByApt.get(apt.id).push({ start, end, guestName, persons });
       if (!minStart || start < minStart) minStart = start;
       details.push({ zimmer: row.zimmer, apt: apt.name, start, end, status: 'ok' });
@@ -130,12 +140,14 @@ async function importBookingRows(importRows) {
         prevNext[aptId] = rows[0]?.d || null;
 
         const { rows: hi } = await client.query(
-          `SELECT uid, highlighted_until FROM bookings
+          `SELECT uid, guest_name, LEFT(start,10) s, LEFT("end",10) e, highlighted_until FROM bookings
            WHERE apartment_id=$1 AND highlighted_until IS NOT NULL`,
           [aptId]
         );
         prevHi[aptId] = {};
-        hi.forEach(r => { if (r.uid) prevHi[aptId][r.uid] = r.highlighted_until; });
+        hi.forEach(r => {
+          if (r.uid) prevHi[aptId][bookingUid(aptId, r.s, r.e, cleanGuestName(r.guest_name))] = r.highlighted_until;
+        });
       }
 
       // Die PMS-Liste deckt ein rollierendes Zeitfenster ab (ca. 1 Monat
@@ -158,7 +170,8 @@ async function importBookingRows(importRows) {
         );
         const newUids = new Set(aptRows.map(b => bookingUid(aptId, b.start, b.end, b.guestName)));
         oldFuture.forEach(o => {
-          if (o.uid && !newUids.has(o.uid))
+          // Bereinigt vergleichen: eine wegfallende Doppelzeile ist kein Storno
+          if (o.uid && !newUids.has(bookingUid(aptId, o.s, o.e, cleanGuestName(o.guest_name))))
             cancellations.push({ apartment_id: aptId, guest_name: o.guest_name, start: o.s, end: o.e });
         });
 
