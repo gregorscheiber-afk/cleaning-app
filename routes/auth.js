@@ -4,6 +4,43 @@ const { pool } = require('../db');
 const { pruefeTicket, statusErlaubt, einlassAbgelehnt, einlassWeiter } = require('../services/cockpit-einlass');
 const router  = express.Router();
 
+// Widget im Cockpit: heutige Anreisen und Abreisen je Apartment, offene Reparaturen.
+// Ohne Gastnamen, weil auch das Rezeptions-Cockpit diese Übersicht sieht.
+async function cockpitUebersicht() {
+  const heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' });
+  const wohnung = z => (z.house_name ? `${z.apartment_name} (${z.house_name})` : z.apartment_name);
+  const personen = z => (z.persons ? `${z.persons} Pers.` : '');
+  const reisen = async spalte => (await pool.query(
+    `SELECT a.name AS apartment_name, h.name AS house_name, b.persons
+       FROM bookings b
+       JOIN apartments a ON a.id = b.apartment_id
+       LEFT JOIN houses h ON h.id = a.house_id
+      WHERE LEFT(b.${spalte},10) = $1
+      ORDER BY h.name, a.name`, [heute])).rows;
+  const anreisen = await reisen('start');
+  const abreisen = await reisen('"end"');
+  const { rows: offen } = await pool.query(
+    `SELECT a.name AS apartment_name, h.name AS house_name
+       FROM defects d
+       JOIN apartments a ON a.id = d.apartment_id
+       LEFT JOIN houses h ON h.id = a.house_id
+      WHERE d.status = 'open'
+      ORDER BY h.name, a.name`);
+  const reparaturen = [];
+  for (const z of offen) {
+    const letzte = reparaturen[reparaturen.length - 1];
+    if (letzte && wohnung(letzte) === wohnung(z)) letzte.n += 1;
+    else reparaturen.push({ ...z, n: 1 });
+  }
+  return {
+    gruppen: [
+      { titel: `Anreisen heute: ${anreisen.length}`, leer: 'Heute keine Anreisen.', zeilen: anreisen.map(z => ({ name: wohnung(z), wert: personen(z) })) },
+      { titel: `Abreisen heute: ${abreisen.length}`, leer: 'Heute keine Abreisen.', zeilen: abreisen.map(z => ({ name: wohnung(z), wert: personen(z) })) },
+      { titel: 'Offene Reparaturen', leer: 'Keine offenen Reparaturen.', zeilen: reparaturen.map(z => ({ name: wohnung(z), wert: z.n === 1 ? '1 Meldung' : `${z.n} Meldungen` })) }
+    ]
+  };
+}
+
 // GET /api/cockpit-status – kleiner Hinweis für die Kachel im Cockpit
 router.get('/cockpit-status', async (req, res, next) => {
   try {
@@ -11,7 +48,11 @@ router.get('/cockpit-status', async (req, res, next) => {
     if (!statusErlaubt(req, 'putz')) return res.status(403).json({ error: 'Kein Zugriff' });
     const { rows } = await pool.query(`SELECT COUNT(*)::int AS n FROM defects WHERE status = 'open'`);
     const n = rows[0].n;
-    res.json({ anzahl: n, text: n === 1 ? '1 offene Reparatur' : `${n} offene Reparaturen` });
+    res.json({
+      anzahl: n,
+      text: n === 1 ? '1 offene Reparatur' : `${n} offene Reparaturen`,
+      uebersicht: await cockpitUebersicht()
+    });
   } catch (e) { next(e); }
 });
 
