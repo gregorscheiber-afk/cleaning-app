@@ -9,16 +9,29 @@ const router  = express.Router();
 async function cockpitUebersicht() {
   const heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' });
   const wohnung = z => (z.house_name ? `${z.apartment_name} (${z.house_name})` : z.apartment_name);
-  const personen = z => (z.persons ? `${z.persons} Pers.` : '');
+  // Aus der PMS-Liste kommt "2 ERW, 1 KI-7", von Hand oft nur eine Zahl.
+  const personen = z => (/^\d+$/.test(z.persons || '') ? `${z.persons} Pers.` : z.persons || '');
+  // Die PMS-Liste enthält manche Buchungen mehrfach (z. B. je Gast). Deshalb
+  // steht jedes Apartment nur einmal da. zusatz = dort läuft eine andere Buchung
+  // über den heutigen Tag hinweg, es ist also kein Gästewechsel.
   const reisen = async spalte => (await pool.query(
-    `SELECT a.name AS apartment_name, h.name AS house_name, b.persons
-       FROM bookings b
-       JOIN apartments a ON a.id = b.apartment_id
-       LEFT JOIN houses h ON h.id = a.house_id
-      WHERE LEFT(b.${spalte},10) = $1
-      ORDER BY h.name, a.name`, [heute])).rows;
-  const anreisen = await reisen('start');
-  const abreisen = await reisen('"end"');
+    `SELECT * FROM (
+       SELECT DISTINCT ON (a.id) a.name AS apartment_name, h.name AS house_name, b.persons,
+              EXISTS (
+                SELECT 1 FROM bookings x
+                 WHERE x.apartment_id = b.apartment_id
+                   AND LEFT(x.start,10) < $1 AND LEFT(x."end",10) > $1) AS zusatz
+         FROM bookings b
+         JOIN apartments a ON a.id = b.apartment_id
+         LEFT JOIN houses h ON h.id = a.house_id
+        WHERE LEFT(b.${spalte},10) = $1
+        ORDER BY a.id, b.start, b."end" DESC, b.id
+     ) r
+     ORDER BY house_name, apartment_name`, [heute])).rows;
+  const alleAnreisen = await reisen('start');
+  const anreisen = alleAnreisen.filter(z => !z.zusatz);
+  const zusatzgaeste = alleAnreisen.filter(z => z.zusatz);
+  const abreisen = (await reisen('"end"')).filter(z => !z.zusatz);
   const { rows: offen } = await pool.query(
     `SELECT a.name AS apartment_name, h.name AS house_name
        FROM defects d
@@ -35,6 +48,7 @@ async function cockpitUebersicht() {
   return {
     gruppen: [
       { titel: `Anreisen heute: ${anreisen.length}`, leer: 'Heute keine Anreisen.', zeilen: anreisen.map(z => ({ name: wohnung(z), wert: personen(z) })) },
+      ...(zusatzgaeste.length ? [{ titel: 'Zusatzgast, bitte im PMS prüfen', leer: 'Keine Zusatzgäste.', zeilen: zusatzgaeste.map(z => ({ name: wohnung(z), wert: personen(z) })) }] : []),
       { titel: `Abreisen heute: ${abreisen.length}`, leer: 'Heute keine Abreisen.', zeilen: abreisen.map(z => ({ name: wohnung(z), wert: personen(z) })) },
       { titel: 'Offene Reparaturen', leer: 'Keine offenen Reparaturen.', zeilen: reparaturen.map(z => ({ name: wohnung(z), wert: z.n === 1 ? '1 Meldung' : `${z.n} Meldungen` })) }
     ]
