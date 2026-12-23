@@ -4,6 +4,13 @@ const { pool } = require('../db');
 const { pruefeTicket, statusErlaubt, einlassAbgelehnt, einlassWeiter } = require('../services/cockpit-einlass');
 const router  = express.Router();
 
+// "2 ERW, 1 KI-7" → 3, "2 Erw. · 1 Kind" → 3, "4" → 4. Es zählt nur die Zahl am
+// Anfang jedes Teils, das Alter in "KI-7" also nicht. Ohne Angabe: null.
+function personenZahl(text) {
+  const zahlen = String(text || '').split(/[,·;+]/).map(t => t.match(/^\s*(\d+)/)).filter(Boolean);
+  return zahlen.length ? zahlen.reduce((summe, m) => summe + Number(m[1]), 0) : null;
+}
+
 // Widget im Cockpit: heutige Anreisen und Abreisen je Apartment, offene Reparaturen.
 // Ohne Gastnamen, weil auch das Rezeptions-Cockpit diese Übersicht sieht.
 async function cockpitUebersicht() {
@@ -32,6 +39,34 @@ async function cockpitUebersicht() {
   const anreisen = alleAnreisen.filter(z => !z.zusatz);
   const zusatzgaeste = alleAnreisen.filter(z => z.zusatz);
   const abreisen = (await reisen('"end"')).filter(z => !z.zusatz);
+
+  // Gäste im Haus: wer heute Nacht da ist, also Bleibende plus heutige Anreisen,
+  // ohne heutige Abreisen. Überschneiden sich Buchungen in einem Apartment
+  // (Mitreisende stehen in der PMS-Liste extra), zählt nur die größte.
+  const { rows: belegt } = await pool.query(
+    `SELECT a.id, h.name AS house_name, b.persons
+       FROM bookings b
+       JOIN apartments a ON a.id = b.apartment_id
+       LEFT JOIN houses h ON h.id = a.house_id
+      WHERE LEFT(b.start,10) <= $1 AND LEFT(b."end",10) > $1
+      ORDER BY h.name, a.id`, [heute]);
+  const jeApartment = new Map();
+  for (const z of belegt) {
+    const da = jeApartment.get(z.id) || { haus: z.house_name || 'Ohne Haus', n: null };
+    const n = personenZahl(z.persons);
+    if (n !== null) da.n = Math.max(da.n || 0, n);
+    jeApartment.set(z.id, da);
+  }
+  const jeHaus = new Map();
+  let gaeste = 0, ohneZahl = 0;
+  for (const { haus, n } of jeApartment.values()) {
+    if (n === null) ohneZahl += 1;
+    gaeste += n || 0;
+    jeHaus.set(haus, (jeHaus.get(haus) || 0) + (n || 0));
+  }
+  const haeuser = [...jeHaus].map(([name, n]) => ({ name, wert: n === 1 ? '1 Gast' : `${n} Gäste` }));
+  if (ohneZahl) haeuser.push({ name: 'Ohne Personenzahl im PMS', wert: ohneZahl === 1 ? '1 Apartment' : `${ohneZahl} Apartments` });
+
   const { rows: offen } = await pool.query(
     `SELECT a.name AS apartment_name, h.name AS house_name
        FROM defects d
@@ -46,7 +81,13 @@ async function cockpitUebersicht() {
     else reparaturen.push({ ...z, n: 1 });
   }
   return {
+    kennzahlen: [
+      { wert: gaeste, titel: 'Gäste im Haus' },
+      { wert: anreisen.length, titel: 'Anreisen' },
+      { wert: abreisen.length, titel: 'Abreisen' }
+    ],
     gruppen: [
+      { titel: 'Gäste je Haus', leer: 'Heute keine Gäste im Haus.', zeilen: haeuser },
       { titel: `Anreisen heute: ${anreisen.length}`, leer: 'Heute keine Anreisen.', zeilen: anreisen.map(z => ({ name: wohnung(z), wert: personen(z) })) },
       ...(zusatzgaeste.length ? [{ titel: 'Zusatzgast, bitte im PMS prüfen', leer: 'Keine Zusatzgäste.', zeilen: zusatzgaeste.map(z => ({ name: wohnung(z), wert: personen(z) })) }] : []),
       { titel: `Abreisen heute: ${abreisen.length}`, leer: 'Heute keine Abreisen.', zeilen: abreisen.map(z => ({ name: wohnung(z), wert: personen(z) })) },
