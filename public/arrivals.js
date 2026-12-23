@@ -55,7 +55,9 @@ async function load() {
   const arr = data.arrivals || [];
   const isToday = date === todayVienna();
   titleEl.textContent = isToday ? 'Anreisen heute' : 'Anreisen am ' + fmtDE(date);
-  countEl.textContent = arr.length ? `${arr.length} ${arr.length === 1 ? 'Anreise' : 'Anreisen'}` : '';
+  // Zusatzgäste (Apartment ist schon belegt) sind keine eigene Anreise
+  const anzahl = new Set(arr.filter(a => !a.zusatz).map(a => a.apartment_id)).size;
+  countEl.textContent = arr.length ? `${anzahl} ${anzahl === 1 ? 'Anreise' : 'Anreisen'}` : '';
 
   if (!arr.length) {
     listEl.innerHTML = `<div class="arr-empty">Keine Anreisen an diesem Tag.</div>`;
@@ -82,6 +84,7 @@ async function load() {
           <span class="arr-nights">${nights(a.start, a.end)} ${nights(a.start, a.end) === 1 ? 'Nacht' : 'Nächte'} · bis ${fmtDE(a.end)}</span>
         </div>
         <div class="arr-meta">
+          ${a.zusatz ? '<span class="arr-badge">⚠️ Zusatzgast: Apartment ist schon belegt, bitte im PMS prüfen</span>' : ''}
           ${a.persons ? `<span class="arr-badge">👥 ${esc(a.persons)}</span>` : ''}
           ${a.checkout_time ? `<span class="arr-badge">⏰ ab ${esc(a.checkout_time)} Uhr sauber</span>` : ''}
           ${badges.map(b => `<span class="arr-badge">${b}</span>`).join('')}

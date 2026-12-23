@@ -20,7 +20,12 @@ router.get('/arrivals', async (req, res, next) => {
       `SELECT b.id, b.guest_name, b.persons,
               LEFT(b.start,10) AS start, LEFT(b."end",10) AS "end",
               a.id AS apartment_id, a.name AS apartment_name, a.pms_code, a.checkout_time,
-              h.name AS house_name
+              h.name AS house_name,
+              -- läuft dort schon eine andere Buchung weiter, ist es kein Gästewechsel
+              EXISTS (
+                SELECT 1 FROM bookings x
+                 WHERE x.apartment_id = b.apartment_id
+                   AND LEFT(x.start,10) < $1 AND LEFT(x."end",10) > $1) AS zusatz
          FROM bookings b
          JOIN apartments a ON a.id = b.apartment_id
          LEFT JOIN houses h ON h.id = a.house_id
