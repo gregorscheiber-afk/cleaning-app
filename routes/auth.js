@@ -39,34 +39,6 @@ async function cockpitUebersicht() {
   const anreisen = alleAnreisen.filter(z => !z.zusatz);
   const zusatzgaeste = alleAnreisen.filter(z => z.zusatz);
   const abreisen = (await reisen('"end"')).filter(z => !z.zusatz);
-
-  // Gäste im Haus: wer heute Nacht da ist, also Bleibende plus heutige Anreisen,
-  // ohne heutige Abreisen. Überschneiden sich Buchungen in einem Apartment
-  // (Mitreisende stehen in der PMS-Liste extra), zählt nur die größte.
-  const { rows: belegt } = await pool.query(
-    `SELECT a.id, h.name AS house_name, b.persons
-       FROM bookings b
-       JOIN apartments a ON a.id = b.apartment_id
-       LEFT JOIN houses h ON h.id = a.house_id
-      WHERE LEFT(b.start,10) <= $1 AND LEFT(b."end",10) > $1
-      ORDER BY h.name, a.id`, [heute]);
-  const jeApartment = new Map();
-  for (const z of belegt) {
-    const da = jeApartment.get(z.id) || { haus: z.house_name || 'Ohne Haus', n: null };
-    const n = personenZahl(z.persons);
-    if (n !== null) da.n = Math.max(da.n || 0, n);
-    jeApartment.set(z.id, da);
-  }
-  const jeHaus = new Map();
-  let gaeste = 0, ohneZahl = 0;
-  for (const { haus, n } of jeApartment.values()) {
-    if (n === null) ohneZahl += 1;
-    gaeste += n || 0;
-    jeHaus.set(haus, (jeHaus.get(haus) || 0) + (n || 0));
-  }
-  const haeuser = [...jeHaus].map(([name, n]) => ({ name, wert: n === 1 ? '1 Gast' : `${n} Gäste` }));
-  if (ohneZahl) haeuser.push({ name: 'Ohne Personenzahl im PMS', wert: ohneZahl === 1 ? '1 Apartment' : `${ohneZahl} Apartments` });
-
   const { rows: offen } = await pool.query(
     `SELECT a.name AS apartment_name, h.name AS house_name
        FROM defects d
@@ -81,19 +53,49 @@ async function cockpitUebersicht() {
     else reparaturen.push({ ...z, n: 1 });
   }
   return {
-    kennzahlen: [
-      { wert: gaeste, titel: 'Gäste im Haus' },
-      { wert: anreisen.length, titel: 'Anreisen' },
-      { wert: abreisen.length, titel: 'Abreisen' }
-    ],
     gruppen: [
-      { titel: 'Gäste je Haus', leer: 'Heute keine Gäste im Haus.', zeilen: haeuser },
       { titel: `Anreisen heute: ${anreisen.length}`, leer: 'Heute keine Anreisen.', zeilen: anreisen.map(z => ({ name: wohnung(z), wert: personen(z) })) },
       ...(zusatzgaeste.length ? [{ titel: 'Zusatzgast, bitte im PMS prüfen', leer: 'Keine Zusatzgäste.', zeilen: zusatzgaeste.map(z => ({ name: wohnung(z), wert: personen(z) })) }] : []),
       { titel: `Abreisen heute: ${abreisen.length}`, leer: 'Heute keine Abreisen.', zeilen: abreisen.map(z => ({ name: wohnung(z), wert: personen(z) })) },
       { titel: 'Offene Reparaturen', leer: 'Keine offenen Reparaturen.', zeilen: reparaturen.map(z => ({ name: wohnung(z), wert: z.n === 1 ? '1 Meldung' : `${z.n} Meldungen` })) }
     ]
   };
+}
+
+// Gästezahl oben im Cockpit: Gäste und belegte Einheiten je Haus. Es zählt, wer
+// heute Nacht da ist, also Bleibende plus heutige Anreisen, ohne heutige
+// Abreisen. Überschneiden sich Buchungen in einem Apartment (Mitreisende stehen
+// in der PMS-Liste extra), zählt nur die größte Personenzahl.
+async function cockpitBelegung() {
+  const heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' });
+  const { rows } = await pool.query(
+    `SELECT a.id, h.name AS house_name, b.id AS buchung, b.persons
+       FROM apartments a
+       LEFT JOIN houses h ON h.id = a.house_id
+       LEFT JOIN bookings b ON b.apartment_id = a.id
+             AND LEFT(b.start,10) <= $1 AND LEFT(b."end",10) > $1
+      ORDER BY h.name, a.id`, [heute]);
+  const einheiten = new Map();
+  for (const z of rows) {
+    const e = einheiten.get(z.id) || { haus: z.house_name || 'Ohne Haus', belegt: false, gaeste: null };
+    if (z.buchung) e.belegt = true;
+    const n = personenZahl(z.persons);
+    if (n !== null) e.gaeste = Math.max(e.gaeste || 0, n);
+    einheiten.set(z.id, e);
+  }
+  const summe = { gaeste: 0, belegt: 0, einheiten: 0, ohneZahl: 0 };
+  const haeuser = new Map();
+  for (const e of einheiten.values()) {
+    const haus = haeuser.get(e.haus) || { name: e.haus, gaeste: 0, belegt: 0, einheiten: 0 };
+    for (const ziel of [haus, summe]) {
+      ziel.einheiten += 1;
+      ziel.gaeste += e.gaeste || 0;
+      if (e.belegt) ziel.belegt += 1;
+    }
+    if (e.belegt && e.gaeste === null) summe.ohneZahl += 1;
+    haeuser.set(e.haus, haus);
+  }
+  return { ...summe, haeuser: [...haeuser.values()] };
 }
 
 // GET /api/cockpit-status – kleiner Hinweis für die Kachel im Cockpit
@@ -106,7 +108,8 @@ router.get('/cockpit-status', async (req, res, next) => {
     res.json({
       anzahl: n,
       text: n === 1 ? '1 offene Reparatur' : `${n} offene Reparaturen`,
-      uebersicht: await cockpitUebersicht()
+      uebersicht: await cockpitUebersicht(),
+      belegung: await cockpitBelegung()
     });
   } catch (e) { next(e); }
 });
