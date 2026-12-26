@@ -21,13 +21,24 @@ async function cockpitUebersicht() {
   // Die PMS-Liste enthält manche Buchungen mehrfach (z. B. je Gast). Deshalb
   // steht jedes Apartment nur einmal da. zusatz = dort läuft eine andere Buchung
   // über den heutigen Tag hinweg, es ist also kein Gästewechsel.
+  // gereinigt = die Putz-App führt das Apartment nicht als "muss_geputzt_werden".
+  // Eine heutige Abreise setzt diesen Status erst ab 02:00 Uhr, deshalb zählt bei
+  // Abreise heute zusätzlich nur eine heute bestätigte Reinigung.
   const reisen = async spalte => (await pool.query(
     `SELECT * FROM (
        SELECT DISTINCT ON (a.id) a.name AS apartment_name, h.name AS house_name, b.persons,
               EXISTS (
                 SELECT 1 FROM bookings x
                  WHERE x.apartment_id = b.apartment_id
-                   AND LEFT(x.start,10) < $1 AND LEFT(x."end",10) > $1) AS zusatz
+                   AND LEFT(x.start,10) < $1 AND LEFT(x."end",10) > $1) AS zusatz,
+              a.status <> 'muss_geputzt_werden' AND (
+                NOT EXISTS (
+                  SELECT 1 FROM bookings y
+                   WHERE y.apartment_id = a.id AND LEFT(y."end",10) = $1)
+                OR EXISTS (
+                  SELECT 1 FROM cleanings c
+                   WHERE c.apartment_id = a.id
+                     AND TO_CHAR(c.confirmed_at AT TIME ZONE 'Europe/Vienna', 'YYYY-MM-DD') = $1)) AS gereinigt
          FROM bookings b
          JOIN apartments a ON a.id = b.apartment_id
          LEFT JOIN houses h ON h.id = a.house_id
@@ -54,7 +65,7 @@ async function cockpitUebersicht() {
   }
   return {
     gruppen: [
-      { titel: `Anreisen heute: ${anreisen.length}`, leer: 'Heute keine Anreisen.', zeilen: anreisen.map(z => ({ name: wohnung(z), wert: personen(z) })) },
+      { titel: `Anreisen heute: ${anreisen.length}`, leer: 'Heute keine Anreisen.', zeilen: anreisen.map(z => ({ name: wohnung(z), wert: personen(z), ok: z.gereinigt === true })) },
       ...(zusatzgaeste.length ? [{ titel: 'Zusatzgast, bitte im PMS prüfen', leer: 'Keine Zusatzgäste.', zeilen: zusatzgaeste.map(z => ({ name: wohnung(z), wert: personen(z) })) }] : []),
       { titel: `Abreisen heute: ${abreisen.length}`, leer: 'Heute keine Abreisen.', zeilen: abreisen.map(z => ({ name: wohnung(z), wert: personen(z) })) },
       { titel: 'Offene Reparaturen', leer: 'Keine offenen Reparaturen.', zeilen: reparaturen.map(z => ({ name: wohnung(z), wert: z.n === 1 ? '1 Meldung' : `${z.n} Meldungen` })) }
