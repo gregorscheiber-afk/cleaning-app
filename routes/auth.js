@@ -156,6 +156,7 @@ router.get('/cockpit-zimmerplan', async (req, res, next) => {
       `SELECT key, value FROM app_meta WHERE key IN ('last_auto_import', 'import_check')`);
     const wert = Object.fromEntries(meta.map(m => [m.key, m.value]));
     res.json({
+      haus: gewaehlt,
       stand: wert.last_auto_import || null,
       importOk: wert.import_check ? JSON.parse(wert.import_check).ok : null,
       zimmer: zimmer.map(z => z.zimmer),
