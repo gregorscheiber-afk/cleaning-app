@@ -4,6 +4,13 @@ const { getUncleanBeforeCheckin } = require('../services/cleaningAlert');
 const { planCondition, SONJA_ORDER } = require('../services/planFilter');
 const router = express.Router();
 
+// Storno-Hinweise: nur Aufenthalte, die in den nächsten 2 Wochen beginnen
+// (oder schon laufen). Der PMS-Export reicht viel weiter voraus.
+const CANCEL_DAYS_AHEAD = 14;
+// Ein vor langer Zeit storniertes Zimmer soll nicht wieder auftauchen, nur
+// weil sein Termin jetzt näher rückt.
+const CANCEL_MAX_AGE_DAYS = 31;
+
 // GET /api/plan?from=YYYY-MM-DD&days=45&house_id=X&plan=wiwa|mainstreet
 router.get('/plan', async (req, res, next) => {
   try {
@@ -95,7 +102,14 @@ router.get('/plan', async (req, res, next) => {
 
     // Storno-/Umbuchungs-Hinweise für die Häuser dieses Plans (Aufenthalt
     // endet frühestens am ersten sichtbaren Plantag → noch relevant).
-    const cWhere = [`LEFT(c."end",10) >= $1`];
+    const cWhere = [
+      `LEFT(c."end",10) >= $1`,
+      `LEFT(c.start,10) <= $2`,
+      `c.created_at >= NOW() - INTERVAL '${CANCEL_MAX_AGE_DAYS} days'`,
+    ];
+    const viennaToday = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' });
+    const cancelUntil = new Date(new Date(viennaToday).getTime() + CANCEL_DAYS_AHEAD * 86400000)
+      .toISOString().substring(0, 10);
     if (cond) cWhere.push(cond);
     const { rows: cancellations } = await pool.query(
       `SELECT c.guest_name, LEFT(c.start,10) AS start, LEFT(c."end",10) AS "end",
@@ -106,7 +120,7 @@ router.get('/plan', async (req, res, next) => {
         WHERE ${cWhere.join(' AND ')}
         ORDER BY c.created_at DESC
         LIMIT 50`,
-      [from]
+      [from, cancelUntil]
     );
     if (hideGuest) cancellations.forEach(c => { c.guest_name = null; });
 

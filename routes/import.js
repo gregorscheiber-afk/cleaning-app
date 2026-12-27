@@ -117,6 +117,9 @@ async function importBookingRows(importRows) {
     }
 
     const today = viennaToday();
+    // Als "kurzfristig" gilt nur, was im nächsten Monat anreist. Der Export
+    // reicht weiter voraus, eine neue Buchung für den Sommer ist kein Eilfall.
+    const highlightUntil = new Date(new Date(today).getTime() + 31 * 86400000).toISOString().substring(0, 10);
     const clearedAptIds = new Set(); // Apartments, deren Storno-Buchung entfernt wurde
     const cancellations = [];        // {apartment_id, guest_name, start, end} – storniert/umgebucht
     const client = await pool.connect();
@@ -220,7 +223,7 @@ async function importBookingRows(importRows) {
         );
         const newNextDate = newNext[0]?.d || null;
         const oldNextDate = prevNext[aptId] || null;
-        if (newNextDate && (!oldNextDate || newNextDate < oldNextDate)) {
+        if (newNextDate && newNextDate <= highlightUntil && (!oldNextDate || newNextDate < oldNextDate)) {
           const until = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
           await client.query(
             `UPDATE bookings SET highlighted_until=$1

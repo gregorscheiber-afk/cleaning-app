@@ -108,7 +108,7 @@ function openCancellationsModal() {
   ov.innerHTML = `
     <div class="cancel-box">
       <div class="cancel-box-title">🔔 Stornierungen / Umbuchungen</div>
-      <div class="cancel-box-sub">${_cancellations.length} ${_cancellations.length === 1 ? 'Eintrag' : 'Einträge'}</div>
+      <div class="cancel-box-sub">${_cancellations.length} ${_cancellations.length === 1 ? 'Eintrag' : 'Einträge'} · nächste 2 Wochen</div>
       ${items}
       <button class="cancel-close" type="button">Schließen</button>
     </div>`;
