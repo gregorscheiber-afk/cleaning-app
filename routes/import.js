@@ -186,18 +186,21 @@ async function importBookingRows(importRows) {
           [aptId, deleteFrom]
         );
 
-        for (const b of aptRows) {
-          const uid = bookingUid(aptId, b.start, b.end, b.guestName);
-          await client.query(
-            `INSERT INTO bookings (apartment_id, uid, start, "end", guest_name, persons, source)
-             VALUES ($1, $2, $3, $4, $5, $6, 'excel')
-             ON CONFLICT (apartment_id, uid) DO UPDATE SET
-               "end"=EXCLUDED."end", guest_name=EXCLUDED.guest_name,
-               persons=EXCLUDED.persons, source='excel', synced_at=NOW()`,
-            [aptId, uid, b.start, b.end, b.guestName, b.persons]
-          );
-          created++;
-        }
+        // Alle Buchungen des Apartments in EINEM Befehl schreiben. Der Export
+        // reicht ein Jahr voraus, einzeln würde der Import zu lange dauern.
+        // (uids sind je Apartment eindeutig, Doppelzeilen sind schon zusammengefasst)
+        const rowUids = aptRows.map(b => bookingUid(aptId, b.start, b.end, b.guestName));
+        await client.query(
+          `INSERT INTO bookings (apartment_id, uid, start, "end", guest_name, persons, source)
+           SELECT $1, u.uid, u.s, u.e, u.g, u.p, 'excel'
+             FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) AS u(uid, s, e, g, p)
+           ON CONFLICT (apartment_id, uid) DO UPDATE SET
+             "end"=EXCLUDED."end", guest_name=EXCLUDED.guest_name,
+             persons=EXCLUDED.persons, source='excel', synced_at=NOW()`,
+          [aptId, rowUids, aptRows.map(b => b.start), aptRows.map(b => b.end),
+           aptRows.map(b => b.guestName), aptRows.map(b => b.persons)]
+        );
+        created += aptRows.length;
 
         // Bestehende Hervorhebungen wieder setzen (überleben so den
         // stündlichen Re-Import; die 24-Stunden-Frist läuft normal weiter)
