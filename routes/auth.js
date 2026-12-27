@@ -127,13 +127,17 @@ router.get('/cockpit-status', async (req, res, next) => {
 });
 
 // GET /api/cockpit-zimmerplan – Buchungen von MYALPS Tirol für den
-// Zimmerplan-Optimierer im Cockpit. Enthält Gastnamen, deshalb eigene Karte
+// Zimmerplan-Optimierer im Cockpit, mit ?haus=oetztal die von MYALPS Ötztal
+// (Upgrade-Mail). Andere Häuser gibt es hier nicht. Enthält Gastnamen, deshalb eigene Karte
 // ("putz-zimmerplan-status"); die Status-Karte der Kachel reicht hier nicht.
 router.get('/cockpit-zimmerplan', async (req, res, next) => {
   try {
     res.set('Cache-Control', 'no-store');
     if (!statusErlaubt(req, 'putz-zimmerplan')) return res.status(403).json({ error: 'Kein Zugriff' });
-    const haus = planCondition('helga');
+    const gewaehlt = req.query.haus || 'tirol';
+    const plan = gewaehlt === 'tirol' ? 'helga' : gewaehlt === 'oetztal' ? 'oetztal' : null;
+    if (!plan) return res.status(400).json({ error: 'Unbekanntes Haus' });
+    const haus = planCondition(plan);
     const { rows: zimmer } = await pool.query(
       `SELECT COALESCE(NULLIF(TRIM(a.pms_code), ''), a.name) AS zimmer
          FROM apartments a JOIN houses h ON h.id = a.house_id
