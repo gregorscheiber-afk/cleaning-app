@@ -1,6 +1,7 @@
 const express = require('express');
 const { setAdminCookie } = require('../services/auth');
 const { pool } = require('../db');
+const { planCondition } = require('../services/planFilter');
 const { pruefeTicket, statusErlaubt, einlassAbgelehnt, einlassWeiter } = require('../services/cockpit-einlass');
 const router  = express.Router();
 
@@ -121,6 +122,40 @@ router.get('/cockpit-status', async (req, res, next) => {
       text: n === 1 ? '1 offene Reparatur' : `${n} offene Reparaturen`,
       uebersicht: await cockpitUebersicht(),
       belegung: await cockpitBelegung()
+    });
+  } catch (e) { next(e); }
+});
+
+// GET /api/cockpit-zimmerplan – Buchungen von MYALPS Tirol für den
+// Zimmerplan-Optimierer im Cockpit. Enthält Gastnamen, deshalb eigene Karte
+// ("putz-zimmerplan-status"); die Status-Karte der Kachel reicht hier nicht.
+router.get('/cockpit-zimmerplan', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    if (!statusErlaubt(req, 'putz-zimmerplan')) return res.status(403).json({ error: 'Kein Zugriff' });
+    const haus = planCondition('helga');
+    const { rows: zimmer } = await pool.query(
+      `SELECT COALESCE(NULLIF(TRIM(a.pms_code), ''), a.name) AS zimmer
+         FROM apartments a JOIN houses h ON h.id = a.house_id
+        WHERE ${haus} ORDER BY 1`);
+    const { rows: buchungen } = await pool.query(
+      `SELECT COALESCE(NULLIF(TRIM(a.pms_code), ''), a.name) AS zimmer,
+              b.guest_name AS gast, b.persons AS personen,
+              LEFT(b.start,10) AS anreise, LEFT(b."end",10) AS abreise
+         FROM bookings b
+         JOIN apartments a ON a.id = b.apartment_id
+         JOIN houses h ON h.id = a.house_id
+        WHERE ${haus} AND LEFT(b."end",10) >= $1
+        ORDER BY 1, b.start, b.id`,
+      [new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' })]);
+    const { rows: meta } = await pool.query(
+      `SELECT key, value FROM app_meta WHERE key IN ('last_auto_import', 'import_check')`);
+    const wert = Object.fromEntries(meta.map(m => [m.key, m.value]));
+    res.json({
+      stand: wert.last_auto_import || null,
+      importOk: wert.import_check ? JSON.parse(wert.import_check).ok : null,
+      zimmer: zimmer.map(z => z.zimmer),
+      buchungen
     });
   } catch (e) { next(e); }
 });
