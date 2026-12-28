@@ -165,6 +165,43 @@ router.get('/cockpit-zimmerplan', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// GET /api/cockpit-auslastung – belegte Einheiten je Haus und Nacht für die
+// nächsten 365 Nächte ab heute. Ohne Gastnamen. Eigene Karte
+// ("putz-auslastung-status"), weil das Rezeptions-Cockpit sie nicht sehen soll.
+// Mehrere Buchungen in einem Apartment zählen in derselben Nacht nur einmal,
+// am Abreisetag zählt die Nacht nicht mehr.
+const AUSLASTUNG_NAECHTE = 365;
+router.get('/cockpit-auslastung', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    if (!statusErlaubt(req, 'putz-auslastung')) return res.status(403).json({ error: 'Kein Zugriff' });
+    const heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' });
+    const { rows: haeuser } = await pool.query(
+      `SELECT h.id, h.name, COUNT(a.id)::int AS einheiten
+         FROM houses h JOIN apartments a ON a.house_id = h.id
+        GROUP BY h.id, h.name ORDER BY h.name`);
+    const { rows: naechte } = await pool.query(
+      `SELECT a.house_id, t.n, COUNT(DISTINCT a.id)::int AS belegt
+         FROM generate_series(0, $2::int - 1) AS t(n)
+         JOIN bookings b ON LEFT(b.start,10) <= TO_CHAR($1::date + t.n, 'YYYY-MM-DD')
+                        AND LEFT(b."end",10) > TO_CHAR($1::date + t.n, 'YYYY-MM-DD')
+         JOIN apartments a ON a.id = b.apartment_id
+        WHERE a.house_id IS NOT NULL
+        GROUP BY a.house_id, t.n`, [heute, AUSLASTUNG_NAECHTE]);
+    const { rows: meta } = await pool.query(
+      `SELECT key, value FROM app_meta WHERE key IN ('last_auto_import', 'import_check')`);
+    const wert = Object.fromEntries(meta.map(m => [m.key, m.value]));
+    const belegt = new Map(haeuser.map(h => [h.id, new Array(AUSLASTUNG_NAECHTE).fill(0)]));
+    naechte.forEach(z => { belegt.get(z.house_id)[z.n] = z.belegt; });
+    res.json({
+      stand: wert.last_auto_import || null,
+      importOk: wert.import_check ? JSON.parse(wert.import_check).ok : null,
+      ab: heute, // belegt[0] = Nacht von heute auf morgen
+      haeuser: haeuser.map(h => ({ name: h.name, einheiten: h.einheiten, belegt: belegt.get(h.id) }))
+    });
+  } catch (e) { next(e); }
+});
+
 // GET /api/cockpit-einlass?ticket=…  – Einstieg aus dem MYALPS Ability Cockpit
 router.get('/cockpit-einlass', (req, res) => {
   if (!pruefeTicket(req.query.ticket, 'putz')) return einlassAbgelehnt(res);
